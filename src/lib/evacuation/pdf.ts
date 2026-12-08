@@ -31,8 +31,13 @@ function wrap(font: PDFFont, text: string, size: number, width: number) {
     for (let word of para.split(" ")) {
       // mot plus large que la zone : coupé caractère par caractère
       while (font.widthOfTextAtSize(word, size) > width && word.length > 1) {
-        let n = word.length - 1;
-        while (n > 1 && font.widthOfTextAtSize(word.slice(0, n), size) > width) n--;
+        // plus long début du mot qui tient dans la zone (recherche par dichotomie : rapide même sur un mot très long)
+        let lo = 1, hi = word.length - 1;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (font.widthOfTextAtSize(word.slice(0, mid), size) <= width) lo = mid; else hi = mid - 1;
+        }
+        const n = lo;
         if (line) { lines.push(line); line = ""; }
         lines.push(word.slice(0, n));
         word = word.slice(n);

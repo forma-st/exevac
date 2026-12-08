@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 import type { User } from "@prisma/client";
 import { db } from "./db";
+import { appSecret } from "./security";
 
 /** En production : préfixe __Host- (cookie lié au domaine exact, HTTPS obligatoire, non modifiable par un sous-domaine). */
 const SECURE = process.env.NODE_ENV === "production";
@@ -11,11 +12,7 @@ const COOKIE = SECURE ? "__Host-exevac_session" : "exevac_session";
 const PENDING = SECURE ? "__Host-exevac_2fa" : "exevac_2fa";
 const SESSION_DAYS = 7;
 
-const key = () => {
-  const s = process.env.SESSION_SECRET;
-  if (!s && SECURE) throw new Error("SESSION_SECRET manquant");
-  return new TextEncoder().encode(s || "dev-secret");
-};
+const key = () => new TextEncoder().encode(appSecret());
 
 export type Role = "ADMIN" | "FORMATEUR";
 export const ROLES: { id: Role; label: string; help: string }[] = [
@@ -98,7 +95,7 @@ export async function pending2faUser() {
     const { payload } = await jwtVerify(token, key());
     if (payload.stage !== "2fa" || !payload.sub) return null;
     const u = await db.user.findUnique({ where: { id: payload.sub } });
-    return u && u.active ? u : null;
+    return u && u.active && u.id !== GUEST_ID ? u : null;
   } catch {
     return null;
   }

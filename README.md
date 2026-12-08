@@ -25,7 +25,7 @@ en accès libre restent sur les appareils et sont rattachés au compte qui les t
 
 ## Mettre en ligne (Vercel + Neon)
 1. Sur https://vercel.com : « Add New… → Project », importer ce dépôt.
-2. Dans « Environment Variables », ajouter `SESSION_SECRET` (une longue chaîne aléatoire, 40 caractères par exemple), et `REQUIRE_LOGIN` = `1` pour un accès par comptes.
+2. Dans « Environment Variables », ajouter `SESSION_SECRET` (une longue chaîne aléatoire, 32 caractères au moins), et `REQUIRE_LOGIN` = `1` pour un accès par comptes.
 3. « Deploy » (le premier déploiement échoue : la base n'existe pas encore, c'est normal).
 4. Onglet « Storage » → « Create Database » → **Neon** (Postgres) → région Europe → connecter au projet (ajoute `DATABASE_URL`).
 5. Onglet « Deployments » → « Redeploy ».
@@ -63,11 +63,16 @@ envoi, 15 envois par heure et par appareil, 150 par jour au total.
 
 ## Transfert vers le logiciel de gestion de formation
 Définir `EVACUATION_API_TOKEN` (24 caractères au moins), puis appeler avec l'en-tête `Authorization: Bearer <jeton>` :
-- `GET /api/evacuation/reports?since=<date ISO>` : rapports modifiés depuis cette date ;
+- `GET /api/evacuation/reports?since=<date ISO>` : rapports modifiés depuis cette date, du plus ancien au plus récent (500 par appel ; rappeler avec la date du dernier reçu) ;
 - `GET /api/evacuation/reports/<id>` : rapport structuré (JSON `formast.rapport-evacuation/v1`) avec les liens du PDF et des photos ;
 - `GET /api/evacuation/reports/<id>/pdf` : le PDF.
 
 L'accès par jeton est en lecture seule.
+
+## Vérifier et reprendre le projet
+`npm run check` lance le typage et les tests ; `node scripts/smoke.mjs` contrôle l'API d'un serveur lancé en accès libre.
+Pour une reprise ou une intégration dans un autre outil : `docs/INTEGRATION.md` (architecture, API, format d'échange)
+et `docs/REVUE.md` (revue de sécurité : corrigé, ouvert, non testé). `CLAUDE.md` donne les règles du projet à Claude Code.
 
 ## Organisation du code
 - `prisma/schema.prisma` : comptes, journal de sécurité, rapports, photos

@@ -1,9 +1,11 @@
 import { db } from "@/lib/db";
 import { sanitizeReport, statusOf } from "@/lib/evacuation/model";
 import { GUEST_ID } from "@/lib/auth";
-import { evacAccess, fail, json, visibleWhere } from "@/lib/evacuation/server";
+import { MAX_REPORT_BYTES, evacAccess, fail, json, tooLarge, visibleWhere } from "@/lib/evacuation/server";
 
-/** Liste des rapports transférés. `?mine=1` : ceux de l'utilisateur ; `?since=<date ISO>` : modifiés depuis. */
+/** Liste des rapports transférés (500 au plus par appel). `?mine=1` : ceux de l'utilisateur.
+    `?since=<date ISO>` : modifiés depuis cette date, du plus ancien au plus récent — pour une reprise par lots,
+    rappeler avec `since` = `updatedAt` du dernier rapport reçu. Sans `since` : les plus récents d'abord. */
 export async function GET(req: Request) {
   const a = await evacAccess(req, { allowMachine: true });
   if (a instanceof Response) return a;
@@ -15,8 +17,8 @@ export async function GET(req: Request) {
       ...(a.kind === "user" && q.get("mine") ? { userId: a.user.id } : {}),
       ...(since && !isNaN(since.getTime()) ? { updatedAt: { gte: since } } : {}),
     },
-    orderBy: { updatedAt: "desc" }, take: 500,
-    select: { id: true, clientName: true, address: true, exerciseDate: true, status: true, authorName: true, deviceUpdatedAt: true, updatedAt: true, _count: { select: { photos: true } } },
+    orderBy: { updatedAt: since && !isNaN(since.getTime()) ? "asc" : "desc" }, take: 500,
+    select: { id: true, clientName: true, address: true, exerciseDate: true, status: true, authorName: true, deviceUpdatedAt: true, updatedAt: true, lastEmailAt: true, _count: { select: { photos: true } } },
   });
   return json({ reports: rows.map(({ _count, ...r }) => ({ ...r, photos: _count.photos })) });
 }
@@ -26,8 +28,13 @@ export async function POST(req: Request) {
   const a = await evacAccess(req, { write: true });
   if (a instanceof Response) return a;
   if (a.kind !== "user") return fail("Non autorisé", 401);
+  if (tooLarge(req, MAX_REPORT_BYTES)) return fail("Rapport trop volumineux.", 413);
   let body: unknown;
-  try { body = await req.json(); } catch { return fail("Données illisibles."); }
+  try {
+    const raw = await req.text();
+    if (raw.length > MAX_REPORT_BYTES) return fail("Rapport trop volumineux.", 413);
+    body = JSON.parse(raw);
+  } catch { return fail("Données illisibles."); }
   const r = sanitizeReport(body);
   if (!r) return fail("Rapport invalide.");
 

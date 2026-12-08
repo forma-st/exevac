@@ -32,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return fail("Trop d'envois en peu de temps. Réessayez plus tard.", 429);
   }
 
-  const site = report.client || "votre établissement";
+  const site = report.client.replace(/\s+/g, " ").trim() || "votre établissement";
   const text = [
     "Bonjour,",
     "",
@@ -49,7 +49,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const pdf = await reportPdf(report);
     await sendMail({
       to, cc: mailCopyTo().filter((e) => !to.includes(e)),
-      subject: `Rapport d'exercice d'évacuation — ${report.client || "site"}${report.date ? ` — ${dateFr(report.date)}` : ""}`,
+      subject: `Rapport d'exercice d'évacuation — ${report.client || "site"}${report.date ? ` — ${dateFr(report.date)}` : ""}`.replace(/[\r\n\t]+/g, " ").slice(0, 200),
       text, attachments: [{ filename: pdfFileName(report), content: Buffer.from(pdf) }],
     });
   } catch (e) {

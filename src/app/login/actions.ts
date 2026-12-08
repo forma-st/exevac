@@ -2,7 +2,7 @@
 import bcrypt from "bcryptjs";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { createSession, pending2faUser, startPending2fa } from "@/lib/auth";
+import { GUEST_ID, createSession, pending2faUser, startPending2fa } from "@/lib/auth";
 import { audit, checkLimit, clearHits, decrypt, hit, requestInfo, useRecoveryCode, verifyTotp } from "@/lib/security";
 
 const WINDOW = 15 * 60_000;
@@ -19,7 +19,8 @@ export async function login(_: string | null, form: FormData) {
     await audit("LOGIN_LOCKED", { email, detail: byIp.blocked ? "limite par adresse IP" : "limite par compte" });
     return `Trop de tentatives. Réessayez dans ${Math.max(byIp.retryMin, byEmail.retryMin)} minute(s).`;
   }
-  const user = email ? await db.user.findUnique({ where: { email } }) : null;
+  const found = email ? await db.user.findUnique({ where: { email } }) : null;
+  const user = found?.id === GUEST_ID ? null : found; // le compte technique « invité » ne se connecte jamais
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY);
   if (!user || !ok || !user.active) {
     await Promise.all([hit(`login:ip:${ip}`), hit(`login:email:${email}`)]);

@@ -14,7 +14,8 @@ export function mailConfigured() {
 /** Adresses mises en copie de chaque envoi (ex. le secrétariat), séparées par des virgules. */
 export const mailCopyTo = () => parseEmails(env("EMAIL_COPY_TO"));
 
-const EMAIL_RE = /^[^\s@<>,;"']+@[^\s@<>,;"']+\.[a-z]{2,}$/i;
+// volontairement strict (ASCII, sans guillemets, commentaires ni « : ») : rien qui puisse être lu comme un en-tête ou un second destinataire
+const EMAIL_RE = /^[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9_%+-])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
 /** Découpe « a@x.fr, b@y.fr » en adresses valides, sans doublon. */
 export function parseEmails(input: string): string[] {
   const seen = new Set<string>();

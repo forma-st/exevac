@@ -7,7 +7,8 @@ import { db } from "./db";
 export async function requestInfo() {
   const h = await headers();
   return {
-    ip: (h.get("x-forwarded-for") ?? h.get("x-real-ip") ?? "").split(",")[0].trim() || "inconnue",
+    // en-têtes posés par l'hébergeur (non falsifiables par le visiteur) d'abord ; X-Forwarded-For en dernier recours
+    ip: (h.get("x-vercel-forwarded-for") ?? h.get("x-real-ip") ?? h.get("x-forwarded-for") ?? "").split(",")[0].trim() || "inconnue",
     userAgent: h.get("user-agent")?.slice(0, 300) ?? null,
   };
 }
@@ -21,8 +22,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   RECOVERY_USED: "Code de secours utilisé", PASSWORD_CHANGE: "Mot de passe modifié", PASSWORD_RESET: "Mot de passe réinitialisé par un administrateur",
   SESSIONS_REVOKED: "Déconnexion de tous les appareils", USER_CREATE: "Compte créé", USER_DELETE: "Compte supprimé",
   USER_ACTIVE: "Compte activé / désactivé", ROLE_CHANGE: "Rôle modifié", RIGHTS_CHANGE: "Droits d'accès modifiés", POLICY_CHANGE: "Politique de sécurité modifiée",
-  CLIENT_DELETE: "Client supprimé", DOSSIER_DELETE: "Dossier supprimé", CLIENT_EXPORT: "Export des données d'un client", CLIENT_ANONYMIZE: "Anonymisation des données d'un client",
-  CSV_EXPORT: "Export CSV de réponses", EVAC_DELETE: "Rapport d'évacuation supprimé", EVAC_EMAIL: "Rapport d'évacuation envoyé par e-mail", RATE_LIMIT: "Formulaire public : trop de requêtes",
+  EVAC_DELETE: "Rapport d'évacuation supprimé", EVAC_EMAIL: "Rapport d'évacuation envoyé par e-mail", RATE_LIMIT: "Trop de requêtes (limite de débit)",
 };
 
 export async function audit(action: string, data: { userId?: string | null; email?: string | null; detail?: string | null } = {}) {
@@ -61,7 +61,13 @@ export async function consume(key: string, limit: number, windowMs: number) {
 
 /* ---------- Chiffrement des secrets (AES-256-GCM, clé dérivée de SESSION_SECRET) ---------- */
 
-const encKey = () => createHash("sha256").update(`totp:${process.env.SESSION_SECRET || "dev-secret"}`).digest();
+/** Secret de l'application (sessions, chiffrement). En production : obligatoire, 32 caractères au moins. */
+export function appSecret() {
+  const s = process.env.SESSION_SECRET ?? "";
+  if (process.env.NODE_ENV === "production" && s.length < 32) throw new Error("SESSION_SECRET manquant ou trop court (32 caractères minimum)");
+  return s || "dev-secret";
+}
+const encKey = () => createHash("sha256").update(`totp:${appSecret()}`).digest();
 export function encrypt(plain: string) {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", encKey(), iv);

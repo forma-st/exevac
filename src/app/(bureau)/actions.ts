@@ -2,7 +2,7 @@
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { ROLES, createSession, requireAdmin, requireStaff } from "@/lib/auth";
+import { GUEST_ID, OPEN_ACCESS, ROLES, createSession, requireAdmin, requireStaff } from "@/lib/auth";
 import { audit, passwordProblem, tempPassword } from "@/lib/security";
 
 type Res = { ok?: string; error?: string; password?: string; email?: string } | null;
@@ -13,7 +13,8 @@ const isRole = (r: string) => ROLES.some((x) => x.id === r);
 
 export async function updateProfile(_: Res, f: FormData): Promise<Res> {
   const u = await requireStaff();
-  const name = s(f, "name");
+  if (OPEN_ACCESS) return { error: "Indisponible en accès libre." };
+  const name = s(f, "name").slice(0, 120);
   if (!name) return { error: "Le nom est obligatoire." };
   await db.user.update({ where: { id: u.id }, data: { name } });
   revalidatePath("/", "layout");
@@ -22,6 +23,7 @@ export async function updateProfile(_: Res, f: FormData): Promise<Res> {
 
 export async function changePassword(_: Res, f: FormData): Promise<Res> {
   const u = await requireStaff();
+  if (OPEN_ACCESS) return { error: "Indisponible en accès libre." };
   if (!(await bcrypt.compare(s(f, "current"), u.passwordHash))) return { error: "Mot de passe actuel incorrect." };
   const next = s(f, "next");
   const problem = passwordProblem(next, u.email);
@@ -38,10 +40,10 @@ export async function changePassword(_: Res, f: FormData): Promise<Res> {
 
 export async function createUser(_: Res, f: FormData): Promise<Res> {
   const admin = await requireAdmin();
-  const email = s(f, "email").toLowerCase();
-  const name = s(f, "name") || email;
+  const email = s(f, "email").toLowerCase().slice(0, 200);
+  const name = s(f, "name").slice(0, 120) || email;
   const role = isRole(s(f, "role")) ? s(f, "role") : "FORMATEUR";
-  if (!email) return { error: "E-mail requis." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { error: "E-mail invalide." };
   if (await db.user.findUnique({ where: { email } })) return { error: "Cet e-mail est déjà utilisé." };
   const password = tempPassword();
   await db.user.create({ data: { email, name, role, passwordHash: await bcrypt.hash(password, 10) } });
@@ -52,7 +54,7 @@ export async function createUser(_: Res, f: FormData): Promise<Res> {
 
 export async function setUserRole(id: string, role: string) {
   const me = await requireAdmin();
-  if (id === me.id || !isRole(role)) return; // on ne se retire pas ses propres droits
+  if (id === me.id || id === GUEST_ID || !isRole(role)) return; // on ne se retire pas ses propres droits
   const u = await db.user.update({ where: { id }, data: { role } });
   await audit("ROLE_CHANGE", { userId: me.id, email: me.email, detail: `${u.email} → ${role}` });
   revalidatePath("/equipe");
@@ -60,7 +62,7 @@ export async function setUserRole(id: string, role: string) {
 
 export async function setUserActive(id: string, active: boolean) {
   const me = await requireAdmin();
-  if (id === me.id) return;
+  if (id === me.id || id === GUEST_ID) return;
   const u = await db.user.update({ where: { id }, data: { active, ...(active ? {} : { sessionVersion: { increment: 1 } }) } });
   await audit("USER_ACTIVE", { userId: me.id, email: me.email, detail: `${u.email} ${active ? "réactivé" : "désactivé"}` });
   revalidatePath("/equipe");
@@ -68,6 +70,7 @@ export async function setUserActive(id: string, active: boolean) {
 
 export async function resetUserPassword(id: string): Promise<Res> {
   const me = await requireAdmin();
+  if (id === GUEST_ID) return { error: "Compte technique : non modifiable." };
   const password = tempPassword();
   const u = await db.user.update({ where: { id }, data: { passwordHash: await bcrypt.hash(password, 10), sessionVersion: { increment: 1 } } });
   await audit("PASSWORD_RESET", { userId: me.id, email: me.email, detail: u.email });
@@ -77,6 +80,7 @@ export async function resetUserPassword(id: string): Promise<Res> {
 /** Téléphone perdu : la double authentification est retirée et les sessions fermées. */
 export async function resetUserTotp(id: string) {
   const me = await requireAdmin();
+  if (id === GUEST_ID) return;
   const u = await db.user.update({ where: { id }, data: { totpEnabled: false, totpSecret: null, totpLastStep: null, recoveryCodes: null, sessionVersion: { increment: 1 } } });
   await audit("TOTP_RESET", { userId: me.id, email: me.email, detail: u.email });
   revalidatePath("/equipe");
@@ -84,7 +88,7 @@ export async function resetUserTotp(id: string) {
 
 export async function deleteUser(id: string) {
   const me = await requireAdmin();
-  if (id === me.id) return;
+  if (id === me.id || id === GUEST_ID) return;
   const u = await db.user.delete({ where: { id } });
   await audit("USER_DELETE", { userId: me.id, email: me.email, detail: u.email });
   revalidatePath("/equipe");
